@@ -1,4 +1,4 @@
-﻿import { describe, it, expect, beforeEach, afterAll } from "vitest";
+import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import sitemap, { ROUTE_STATIS } from "./sitemap";
 import { execute, query, closePool } from "@/lib/db/query";
 import { listBooksForSitemap } from "@/lib/books/repository";
@@ -32,7 +32,7 @@ afterAll(async () => {
 });
 
 describe("sitemap", () => {
-  it("memuat keenam route publik dan kedua katalog", async () => {
+  it("memuat seluruh route publik, pembaca /baca, dan kedua katalog", async () => {
     const urls = (await sitemap()).map((e) => e.url);
 
     expect(ROUTE_STATIS).toEqual([
@@ -44,6 +44,7 @@ describe("sitemap", () => {
       "/publish-jurnal/asistensi",
       "/katalog/telah-terbit",
       "/katalog/segera-terbit",
+      "/baca",
     ]);
     for (const jalur of ROUTE_STATIS) {
       expect(urls).toContain(`${dasar}${jalur}`);

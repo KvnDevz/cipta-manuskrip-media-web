@@ -25,6 +25,9 @@
 Thumbs.db
 *.pem
 *.pdf
+# Pengecualian: dummy PDF contoh untuk pembaca di /baca — aset statis
+# yang harus ikut ter-commit (dihasilkan `npm run pdf:contoh`).
+!public/samples/*.pdf
 
 # debug
 npm-debug.log*

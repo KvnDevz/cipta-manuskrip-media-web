@@ -21,6 +21,7 @@ export const ROUTE_STATIS = [
   "/publish-jurnal/asistensi",
   "/katalog/telah-terbit",
   "/katalog/segera-terbit",
+  "/baca",
 ] as const;
 
 /** Entri statis seluruhnya, dipakai juga saat pembacaan database gagal. */

@@ -24,6 +24,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Aset runtime PDF.js yang disalin `npm run pdfjs:sync` — kode pihak
+    // ketiga hasil kompilasi, bukan tulisan proyek.
+    "public/pdfjs/**",
   ]),
 ]);
 
