@@ -5,6 +5,7 @@ import "./globals.css";
 import "./home-sections.css";
 import "./hero-headline.css";
 import "./hero-comparison.css";
+import "./pustaka.css";
 
 /**
  * Metadata root dibentuk fungsi murni di `lib/site-metadata.ts`.

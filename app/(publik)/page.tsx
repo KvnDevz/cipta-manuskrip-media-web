@@ -143,6 +143,48 @@ export default function Home() {
         </div>
       </section>
 
+      {/* Pustaka digital: pintu ke pembaca PDF di /baca. */}
+      <section className="home-reader mx-auto max-w-6xl px-5 sm:px-8" aria-labelledby="reader-title">
+        <div className="home-reader-kartu">
+          <div>
+            <p className="section-kicker">Pustaka digital</p>
+            <h2 id="reader-title" className="section-title">
+              Baca langsung di peramban, <em>tanpa unduh.</em>
+            </h2>
+            <p className="home-reader-teks">
+              Setiap naskah penulis yang kami terima kini punya tempat: pembaca PDF bawaan situs
+              dengan daftar isi, pencarian kata, sorotan, mode malam, dan penanda halaman —
+              lengkap seperti layanan baca modern, tetap di dalam domain kami.
+            </p>
+            <div className="home-reader-aksi">
+              <Link href="/baca" className="button-primary">
+                Buka pembaca PDF <ArrowUpRight size={18} aria-hidden="true" />
+              </Link>
+              <span className="home-reader-catat">Pratinjau novel contoh · 17 halaman</span>
+            </div>
+          </div>
+
+          {/* Miniatur tampilan pembaca — murni dekoratif. */}
+          <div className="home-reader-mini" aria-hidden="true">
+            <div className="home-reader-mini-bar">
+              <i /><i /><i />
+              <span>JEJAK CAHAYA DI BALIK KABUT — PDF READER</span>
+            </div>
+            <div className="home-reader-mini-body">
+              <div className="home-reader-mini-sisi"><i /><i /><i /><i /></div>
+              <div className="home-reader-mini-hal">
+                <div className="home-reader-mini-kertas">
+                  <b />
+                  <i /><i /><i /><i /><i />
+                  <span className="sorot" />
+                  <span className="kursor" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Kontak: nomor yang sama dengan footer dan halaman Tentang Kami. */}
       <section className="home-contact mx-auto max-w-6xl px-5 pb-24 sm:px-8" aria-labelledby="kontak-title">
         <div className="home-contact-panel">
