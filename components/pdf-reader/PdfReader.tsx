@@ -164,7 +164,11 @@ export function PdfReader({ src, judul, penulis, berkasNama }: PdfReaderProps) {
       try {
         const pdfjs = await import("pdfjs-dist");
         if (batal) return;
-        pdfjs.GlobalWorkerOptions.workerSrc = "/pdfjs/pdf.worker.min.mjs";
+        // Ekstensi `.js`, bukan `.mjs`: CDN hosting (Hostinger hcdn)
+        // menyajikan `.mjs` sebagai `text/plain`, dan peramban menolak
+        // module worker dengan MIME non-JS — pembaca gagal total ("Dokumen
+        // gagal dimuat"). Berkasnya identik; lihat `npm run pdfjs:sync`.
+        pdfjs.GlobalWorkerOptions.workerSrc = "/pdfjs/pdf.worker.min.js";
         muatTask = pdfjs.getDocument({
           url: src,
           cMapUrl: "/pdfjs/cmaps/",

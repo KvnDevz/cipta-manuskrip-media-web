@@ -31,6 +31,17 @@ for (const nama of berkas) {
   await cp(path.join(sumber, nama), path.join(tujuan, path.basename(nama)));
 }
 
+// Salinan ber-ekstensi `.js` untuk worker — satu-satunya berkas pdf.js yang
+// DIEKSEKUSI peramban (module worker), jadi satu-satunya yang peka MIME.
+// CDN hosting (Hostinger hcdn) menyajikan `.mjs` sebagai `text/plain`, dan
+// peramban menolak module worker/import dengan MIME non-JS — pembaca PDF
+// gagal total dengan pesan "Dokumen gagal dimuat". Ekstensi `.js` mendapat
+// `application/x-javascript` yang sah di host yang sama; isinya identik.
+await cp(
+  path.join(sumber, berkas[0]),
+  path.join(tujuan, path.basename(berkas[0]).replace(/\.mjs$/, ".js"))
+);
+
 for (const nama of folder) {
   await cp(path.join(sumber, nama), path.join(tujuan, nama), { recursive: true });
 }
