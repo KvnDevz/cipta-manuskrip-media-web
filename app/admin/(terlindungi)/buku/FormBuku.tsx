@@ -1,7 +1,12 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useRef, useState } from "react";
 import { AlertCircle, BookOpen, CalendarClock, ImagePlus, Info, Save, SlidersHorizontal, Tag } from "lucide-react";
+import {
+  COVER_MAX_BYTES_BAWAAN,
+  validasiBerkasSampulKlien,
+  buatAksiFormBukuKlien,
+} from "@/lib/storage/cover-client";
 import { PILIHAN_STATUS } from "./form-state";
 import type { AksiFormBuku, StateFormBuku } from "./form-state";
 
@@ -41,14 +46,21 @@ export function FormBuku({
   action,
   awal,
   mode = "tambah",
+  maxCoverBytes = COVER_MAX_BYTES_BAWAAN,
 }: {
   action: AksiFormBuku;
   awal: StateFormBuku;
   mode?: "tambah" | "edit";
+  maxCoverBytes?: number;
 }) {
-  const [state, formAction, sedangProses] = useActionState(action, awal);
+  const aksiAman = useMemo(
+    () => buatAksiFormBukuKlien(action, maxCoverBytes),
+    [action, maxCoverBytes]
+  );
+  const [state, formAction, sedangProses] = useActionState(aksiAman, awal);
   const { nilai, errors } = state;
   const menyunting = mode === "edit";
+  const batasMb = Math.max(1, Math.round(maxCoverBytes / (1024 * 1024)));
 
   // Status dipantau di klien hanya untuk menonaktifkan isian yang tidak
   // berlaku. Server tetap penentu: `validateBookText` menolak ISBN/harga
@@ -56,12 +68,58 @@ export function FormBuku({
   const [status, setStatus] = useState(nilai.status === "" ? "published" : nilai.status);
   const segeraTerbit = status === "upcoming";
 
+  const inputSampulRef = useRef<HTMLInputElement>(null);
+  const [galatSampulState, setGalatSampulState] = useState<{
+    percobaan: number;
+    pesan: string;
+  } | null>(null);
+  const galatSampulKlien =
+    galatSampulState !== null && galatSampulState.percobaan === state.percobaan
+      ? galatSampulState.pesan
+      : null;
+  const pesanSampul = galatSampulKlien ?? errors.coverPath;
+
+  const padaPilihSampul = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const berkas = e.currentTarget.files?.[0];
+    if (berkas === undefined) {
+      setGalatSampulState(null);
+      return;
+    }
+    const galat = validasiBerkasSampulKlien(berkas, maxCoverBytes);
+    setGalatSampulState(galat === null ? null : { percobaan: state.percobaan, pesan: galat });
+  };
+
+  const batalPilihSampul = () => {
+    if (inputSampulRef.current !== null) {
+      inputSampulRef.current.value = "";
+    }
+    setGalatSampulState(null);
+  };
+
+  const padaSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    const berkas = inputSampulRef.current?.files?.[0];
+    if (berkas !== undefined) {
+      const galat = validasiBerkasSampulKlien(berkas, maxCoverBytes);
+      if (galat !== null) {
+        e.preventDefault();
+        setGalatSampulState({ percobaan: state.percobaan, pesan: galat });
+        inputSampulRef.current?.focus();
+        return;
+      }
+    }
+    if (galatSampulKlien !== null) {
+      e.preventDefault();
+      inputSampulRef.current?.focus();
+    }
+  };
+
   const kelasKontrol = (salah: boolean) => `admin-control${salah ? " is-invalid" : ""}`;
 
   return (
     <form
       key={state.percobaan}
       action={formAction}
+      onSubmit={padaSubmit}
       encType="multipart/form-data"
       className="admin-book-form"
     >
@@ -391,20 +449,33 @@ export function FormBuku({
         <div className="admin-field">
           <label htmlFor="cover">Berkas sampul</label>
           <input
+            ref={inputSampulRef}
             id="cover"
             name="cover"
             type="file"
             accept="image/jpeg,image/png,image/webp"
-            aria-invalid={errors.coverPath !== undefined}
-            className={kelasKontrol(errors.coverPath !== undefined)}
+            onChange={padaPilihSampul}
+            aria-invalid={pesanSampul !== undefined}
+            className={kelasKontrol(pesanSampul !== undefined)}
           />
-          <PesanGalat pesan={errors.coverPath} />
+          <PesanGalat pesan={pesanSampul} />
+          {menyunting && galatSampulKlien !== null ? (
+            <div>
+              <button
+                type="button"
+                onClick={batalPilihSampul}
+                className="admin-secondary-button"
+              >
+                Batalkan pilihan berkas
+              </button>
+            </div>
+          ) : null}
           <Petunjuk>
             {state.ulangiSampul
               ? "Pilih ulang berkasnya: berkas yang tadi sudah dibuang karena penyimpanan gagal."
               : menyunting
-                ? "Kosongkan bila sampul tidak diganti. JPEG, PNG, atau WebP; maksimal 5 MB."
-                : "JPEG, PNG, atau WebP; maksimal 5 MB."}
+                ? `Kosongkan bila sampul tidak diganti. JPEG, PNG, atau WebP; maksimal ${batasMb} MB.`
+                : `JPEG, PNG, atau WebP; maksimal ${batasMb} MB.`}
           </Petunjuk>
         </div>
       </section>
