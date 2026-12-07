@@ -76,7 +76,9 @@ export async function processAndSaveCover(
   }
 
   const mime = mimeType.trim().toLowerCase();
-  if (!MIME_DIIZINKAN.has(mime)) {
+  // MIME kosong (sebagian browser/OS tidak mengisi `file.type`) diteruskan ke
+  // decoder `sharp` agar format biner sesungguhnya tetap diperiksa `FORMAT_DIIZINKAN`.
+  if (mime !== "" && !MIME_DIIZINKAN.has(mime)) {
     return menolak("Format sampul harus JPEG, PNG, atau WebP.");
   }
 

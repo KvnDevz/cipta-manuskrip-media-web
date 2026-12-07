@@ -14,14 +14,18 @@ export const MIME_SAMPUL_DIIZINKAN: ReadonlySet<string> = new Set([
   "image/webp",
 ]);
 
-const POLA_GALAT_BATAS_BODY = /\b(413|body\s+exceeded|too\s+large|payload|size\s+limit|limit)\b/i;
+const POLA_GALAT_BATAS_BODY =
+  /\b(413|body\s+exceeded|too\s+large|payload|(?:body|size|payload|request|content|upload)\s*limit)\b/i;
 
 function batasDalamMb(maxBytes: number): number {
   return Math.max(1, Math.round(maxBytes / (1024 * 1024)));
 }
 
 function ukuranDalamMbTeks(bytes: number): string {
-  return (bytes / (1024 * 1024)).toFixed(1).replace(".", ",");
+  // Bulatkan ke atas per 0,1 MB agar berkas tepat di atas batas (mis. 5.242.881 byte)
+  // tampil sebagai "5,1 MB", tidak pernah kontradiktif "5,0 MB melebihi batas 5 MB".
+  const dibulatkanAtas = Math.ceil((bytes / (1024 * 1024)) * 10) / 10;
+  return dibulatkanAtas.toFixed(1).replace(".", ",");
 }
 
 /**
@@ -86,7 +90,7 @@ export function pesanGalatUnggahKlien(
 ): string {
   const batasMb = batasDalamMb(maxBytes);
 
-  if (apakahGalatBatasBody(error)) {
+  if (adaSampul && apakahGalatBatasBody(error)) {
     return `Ukuran sampul melebihi batas ${batasMb} MB. Pilih berkas yang lebih kecil.`;
   }
 
@@ -158,9 +162,8 @@ export function buatAksiFormBukuKlien(
       }
 
       const pesan = pesanGalatUnggahKlien(error, maxBytes, adaSampul);
-      const errors: Record<string, string> = apakahGalatBatasBody(error)
-        ? { coverPath: pesan }
-        : { form: pesan };
+      const errors: Record<string, string> =
+        adaSampul && apakahGalatBatasBody(error) ? { coverPath: pesan } : { form: pesan };
 
       return {
         errors,

@@ -53,12 +53,14 @@ describe("validasiBerkasSampulKlien", () => {
     ).toBeNull();
   });
 
-  it("menolak berkas melebihi 5 MiB walau hanya 1 byte dan menampilkan ukuran aktual", () => {
+  it("menolak berkas melebihi 5 MiB walau hanya 1 byte dan tidak menampilkan angka kontradiktif 5,0 MB", () => {
     const galatBatas = validasiBerkasSampulKlien(
       { size: COVER_MAX_BYTES_BAWAAN + 1, type: "image/jpeg" },
       COVER_MAX_BYTES_BAWAAN
     );
     expect(galatBatas).not.toBeNull();
+    expect(galatBatas).toContain("5,1 MB");
+    expect(galatBatas).not.toContain("5,0 MB");
     expect(galatBatas).toContain("5 MB");
 
     const galatDelapan = validasiBerkasSampulKlien(
@@ -205,5 +207,19 @@ describe("buatAksiFormBukuKlien", () => {
     expect(hasilPutus.errors.form).toBeDefined();
     expect(hasilPutus.nilai).toEqual(NILAI_LENGKAP);
     expect(hasilPutus.ulangiSampul).toBe(false);
+  });
+
+  it("tidak menyalahkan kolom sampul saat error memuat kata 'limit' padahal tidak ada berkas sampul", async () => {
+    const aksiLimitDb = buatAksiFormBukuKlien(
+      vi.fn<AksiFormBuku>().mockRejectedValue(new Error("Connection pool limit reached"))
+    );
+
+    const hasil = await aksiLimitDb(STATE_BUKU_AWAL, buatFormData(NILAI_LENGKAP));
+
+    expect(hasil.errors.coverPath).toBeUndefined();
+    expect(hasil.errors.form).toBeDefined();
+    expect(hasil.errors.form).not.toContain("Ukuran sampul");
+    expect(hasil.nilai).toEqual(NILAI_LENGKAP);
+    expect(hasil.ulangiSampul).toBe(false);
   });
 });

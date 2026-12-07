@@ -134,6 +134,23 @@ describe("processAndSaveCover", () => {
     if (!hasil.ok) expect(hasil.error).toContain("JPEG");
   });
 
+  it("menerima gambar JPEG/WebP sah saat MIME kosong dan tetap menolak non-gambar/SVG saat MIME kosong", async () => {
+    const jpegSah = await processAndSaveCover(await gambar(100, 150, "jpeg"), "");
+    expect(jpegSah.ok).toBe(true);
+
+    const webpBuf = await sharp(await gambar(100, 150)).webp().toBuffer();
+    const webpSah = await processAndSaveCover(webpBuf, "");
+    expect(webpSah.ok).toBe(true);
+
+    const svg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>'
+    );
+    expect((await processAndSaveCover(svg, "")).ok).toBe(false);
+    expect((await processAndSaveCover(Buffer.from("<html>bukan gambar</html>"), "")).ok).toBe(
+      false
+    );
+  });
+
   it("menolak berkas melebihi batas 5 MiB sebelum memproses", async () => {
     const terlaluBesar = Buffer.alloc(5 * 1024 * 1024 + 1);
 
