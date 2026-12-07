@@ -43,15 +43,15 @@ yang dibutuhkan:
 | `BOOKS_PER_PAGE` | `12` | Jumlah buku per halaman katalog |
 | `SITE_URL` | `http://localhost:3000` | Asal URL absolut untuk sitemap dan robots; wajib diisi alamat produksi sebelum situs naik |
 | `COVER_MAX_BYTES` | `5242880` | Batas ukuran berkas sampul (5 MiB), sebelum diproses |
-| `COVER_DIR` | `storage/covers` | Folder fisik penyimpanan sampul |
+| `COVER_DIR` | `storage/covers` | Opsional — hanya fallback baca/hapus berkas sampul lama di disk |
 
-`COVER_DIR` boleh dikosongkan (dipakai `storage/covers` di dalam folder
-aplikasi) atau diarahkan ke folder **di luar** folder aplikasi. Yang terakhir
-itu yang dianjurkan di hosting: sampul tidak ikut terhapus saat aplikasi
-di-deploy ulang. Folder mana pun yang dipakai, sampul **tidak** disajikan
-sebagai berkas statis — isinya dibaca oleh route `/covers/[berkas]` per
-permintaan. Sampul disimpan di luar folder aplikasi di hosting supaya selamat
-saat deploy ulang — lihat bagian **Deploy**.
+Sampul buku yang baru diunggah diproses ke WebP (maksimal 1600px) lalu disimpan
+sebagai biner (`MEDIUMBLOB`) di tabel MySQL `book_covers` dan disajikan lewat
+route `/covers/[berkas]` dengan header cache `immutable`. Karena tinggal di
+MySQL, sampul tetap bertahan setiap kali hosting melakukan redeploy dari GitHub
+meski filesystem container bersifat sementara. `COVER_DIR` tidak lagi wajib
+diisi; variabel itu hanya dipakai sebagai fallback bila masih ada berkas sampul
+lama di disk.
 
 ## Menyiapkan database
 
@@ -125,8 +125,9 @@ Isi variabel environment lewat panel mengikuti `.env.example`: `DB_HOST`,
 - `DB_USER=root` **ditolak di produksi** (`lib/env.ts`); nilai itu hanya contoh
   dari `.env.example`. Pakai user database dari panel hosting.
 - `SITE_URL` wajib diganti dari `http://localhost:3000` ke domain asli.
-- `COVER_DIR` sebaiknya menunjuk ke folder di luar aplikasi agar sampul tidak
-  hilang saat deploy ulang.
+- `COVER_DIR` boleh dikosongkan karena sampul baru kini disimpan persisten di
+  tabel MySQL `book_covers` (aman saat redeploy GitHub); isi hanya jika perlu
+  fallback membaca berkas lama di disk.
 - Jalankan `npm run db:migrate` sebelum start pertama, lalu buat akun admin
   dengan `npm run db:create-admin` (atau `npm run db:admin-sql` bila hosting
   tanpa Terminal).

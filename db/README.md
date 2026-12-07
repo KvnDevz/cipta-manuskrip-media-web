@@ -41,12 +41,13 @@ Klien MySQL tidak menangani `DELIMITER`, sehingga trigger berbadan majemuk tidak
 
 ## Isi skema saat ini
 
-`001_init.sql` membuat tiga tabel:
+`001_init.sql` membuat tiga tabel, dan `004_book_covers.sql` menambahkan tabel penyimpanan biner sampul:
 
 | Tabel | Isi |
 |---|---|
 | `books` | Buku yang telah terbit dan yang segera terbit |
-| `admin_users` | Akun admin. Satu baris. Dibuat lewat `npm run db:admin` |
+| `book_covers` | Biner WebP sampul buku (`MEDIUMBLOB`, persisten antar-redeploy hosting) |
+| `admin_users` | Akun admin. Satu baris. Dibuat lewat `npm run db:create-admin` |
 | `sessions` | Sesi login admin. `ON DELETE CASCADE` dari `admin_users` |
 
 Catatan `books`:

@@ -6,7 +6,6 @@ import {
   readCoverBlob,
   deleteCoverBlob,
 } from "./cover-db";
-// @ts-expect-error -- pure ESM helper script without .d.ts
 import { charsetKolomWire } from "../../scripts/mysql-bridge-charset.mjs";
 
 const NAMA_UJI = "5e8ec672-d21c-4601-95a7-deb74cadbf46.webp";
