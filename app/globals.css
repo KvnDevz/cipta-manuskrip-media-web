@@ -2661,6 +2661,7 @@ body {
   min-height: 42px;
   font-size: 12px;
   font-weight: 650;
+  cursor: pointer;
 }
 
 .admin-stat-top {

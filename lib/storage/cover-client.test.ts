@@ -4,6 +4,7 @@ import type { AksiFormBuku, NilaiFormBuku, StateFormBuku } from "@/app/admin/(te
 import {
   COVER_MAX_BYTES_BAWAAN,
   validasiBerkasSampulKlien,
+  selesaikanPesanSampul,
   apakahErrorNavigasiNext,
   buatAksiFormBukuKlien,
 } from "./cover-client";
@@ -95,6 +96,34 @@ describe("validasiBerkasSampulKlien", () => {
     const galat = validasiBerkasSampulKlien({ size: 3 * 1024 * 1024, type: "image/jpeg" }, duaMb);
     expect(galat).toContain("3,0 MB");
     expect(galat).toContain("2 MB");
+  });
+});
+
+describe("selesaikanPesanSampul", () => {
+  it("menampilkan galat server saat klien belum memilih berkas pada percobaan ini", () => {
+    expect(selesaikanPesanSampul(null, 1, "Sampul wajib diunggah.")).toBe("Sampul wajib diunggah.");
+  });
+
+  it("langsung membersihkan galat server ketika admin memilih berkas valid pada percobaan berjalan", () => {
+    expect(
+      selesaikanPesanSampul({ percobaan: 1, pesan: null }, 1, "Sampul wajib diunggah.")
+    ).toBeUndefined();
+  });
+
+  it("menampilkan galat klien terbaru saat berkas yang dipilih tidak valid", () => {
+    expect(
+      selesaikanPesanSampul(
+        { percobaan: 1, pesan: "Ukuran sampul (7,0 MB) melebihi batas 5 MB. Pilih berkas yang lebih kecil." },
+        1,
+        "Sampul wajib diunggah."
+      )
+    ).toContain("7,0 MB");
+  });
+
+  it("kembali menampilkan galat server baru ketika nomor percobaan bertambah", () => {
+    expect(
+      selesaikanPesanSampul({ percobaan: 1, pesan: null }, 2, "Dimensi gambar terlalu besar.")
+    ).toBe("Dimensi gambar terlalu besar.");
   });
 });
 

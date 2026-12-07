@@ -197,7 +197,7 @@ pernah di-build, `npm run typecheck` gagal dengan
 belum dibuat. `npm run build` sendiri tidak terpengaruh urutan ini.
 
 `npm test` menyentuh database yang sama dengan pengembangan, dan **tes
-menghapus seluruh isi tabel `books` dan `admin_users`** di setiap awal tes —
+menghapus seluruh isi tabel `books`, `book_covers`, `admin_users`, dan `sessions`** di setiap awal tes —
 termasuk akun admin yang sedang Anda pakai masuk. Isi database lokal akan
 hilang dan harus dibuat ulang sesudahnya. Jangan pernah menunjuk `DB_NAME`
 ke database berisi data sungguhan saat menjalankan tes.

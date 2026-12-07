@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { execute, closePool } from "@/lib/db/query";
-import { saveCoverBlob } from "@/lib/storage/cover-db";
+import { saveCoverBlob, readCoverBlob } from "@/lib/storage/cover-db";
 import { processAndSaveCover, deleteCoverFile } from "@/lib/storage/cover";
 import { GET } from "./route";
 
@@ -67,6 +67,8 @@ describe("route sampul", () => {
     if (!disimpan.ok) return;
 
     const namaBerkas = path.basename(disimpan.coverPath);
+    const dariDb = await readCoverBlob(namaBerkas);
+    expect(dariDb).not.toBeNull();
 
     // Simulasi redeploy container baru: seluruh folder sampul lokal lenyap.
     rmSync(DIR_UJI, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
@@ -79,6 +81,7 @@ describe("route sampul", () => {
     expect(respons.status).toBe(200);
     expect(respons.headers.get("content-type")).toBe("image/webp");
     const isi = Buffer.from(await respons.arrayBuffer());
+    expect(isi.equals(dariDb!.data)).toBe(true);
     expect((await sharp(isi).metadata()).format).toBe("webp");
 
     // Setelah dihapus via deleteCoverFile, route kembali 404.

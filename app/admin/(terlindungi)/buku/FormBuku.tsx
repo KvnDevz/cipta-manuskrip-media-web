@@ -5,8 +5,10 @@ import { AlertCircle, BookOpen, CalendarClock, ImagePlus, Info, Save, SlidersHor
 import {
   COVER_MAX_BYTES_BAWAAN,
   validasiBerkasSampulKlien,
+  selesaikanPesanSampul,
   buatAksiFormBukuKlien,
 } from "@/lib/storage/cover-client";
+import type { StatusSampulKlien } from "@/lib/storage/cover-client";
 import { PILIHAN_STATUS } from "./form-state";
 import type { AksiFormBuku, StateFormBuku } from "./form-state";
 
@@ -69,31 +71,32 @@ export function FormBuku({
   const segeraTerbit = status === "upcoming";
 
   const inputSampulRef = useRef<HTMLInputElement>(null);
-  const [galatSampulState, setGalatSampulState] = useState<{
-    percobaan: number;
-    pesan: string;
-  } | null>(null);
+  const [statusSampulKlien, setStatusSampulKlien] = useState<StatusSampulKlien>(null);
   const galatSampulKlien =
-    galatSampulState !== null && galatSampulState.percobaan === state.percobaan
-      ? galatSampulState.pesan
+    statusSampulKlien !== null && statusSampulKlien.percobaan === state.percobaan
+      ? statusSampulKlien.pesan
       : null;
-  const pesanSampul = galatSampulKlien ?? errors.coverPath;
+  const pesanSampul = selesaikanPesanSampul(
+    statusSampulKlien,
+    state.percobaan,
+    errors.coverPath
+  );
 
   const padaPilihSampul = (e: React.ChangeEvent<HTMLInputElement>) => {
     const berkas = e.currentTarget.files?.[0];
     if (berkas === undefined) {
-      setGalatSampulState(null);
+      setStatusSampulKlien(null);
       return;
     }
     const galat = validasiBerkasSampulKlien(berkas, maxCoverBytes);
-    setGalatSampulState(galat === null ? null : { percobaan: state.percobaan, pesan: galat });
+    setStatusSampulKlien({ percobaan: state.percobaan, pesan: galat });
   };
 
   const batalPilihSampul = () => {
     if (inputSampulRef.current !== null) {
       inputSampulRef.current.value = "";
     }
-    setGalatSampulState(null);
+    setStatusSampulKlien(null);
   };
 
   const padaSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -102,7 +105,7 @@ export function FormBuku({
       const galat = validasiBerkasSampulKlien(berkas, maxCoverBytes);
       if (galat !== null) {
         e.preventDefault();
-        setGalatSampulState({ percobaan: state.percobaan, pesan: galat });
+        setStatusSampulKlien({ percobaan: state.percobaan, pesan: galat });
         inputSampulRef.current?.focus();
         return;
       }

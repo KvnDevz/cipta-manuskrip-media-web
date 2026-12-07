@@ -59,6 +59,30 @@ export function validasiBerkasSampulKlien(
   return null;
 }
 
+export type StatusSampulKlien = {
+  percobaan: number;
+  pesan: string | null;
+} | null;
+
+/**
+ * Menentukan pesan galat sampul yang tampil di formulir.
+ *
+ * Ketika admin memilih berkas valid pada percobaan berjalan (`pesan: null`),
+ * galat server lama (mis. "Sampul wajib diunggah.") langsung dibersihkan tanpa
+ * menunggu pengiriman ulang. Begitu percobaan bertambah dari aksi berikutnya,
+ * galat server baru kembali menjadi acuan.
+ */
+export function selesaikanPesanSampul(
+  statusKlien: StatusSampulKlien,
+  percobaanAktif: number,
+  galatServer: string | undefined
+): string | undefined {
+  if (statusKlien !== null && statusKlien.percobaan === percobaanAktif) {
+    return statusKlien.pesan ?? undefined;
+  }
+  return galatServer;
+}
+
 /**
  * Mengenali error kendali navigasi Next.js (`redirect()`, `notFound()`, dll.)
  * agar wrapper klien selalu melempar ulang dan tidak menelannya sebagai galat.
