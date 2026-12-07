@@ -16,6 +16,7 @@
  */
 import net from "node:net";
 import { MySQL } from "mysql-wasm";
+import { charsetKolomWire } from "./mysql-bridge-charset.mjs";
 
 const PORT = Number(process.env.DB_PORT || 3306);
 const HOST = process.env.DB_BRIDGE_HOST || "127.0.0.1";
@@ -212,14 +213,13 @@ function jalankan(fungsi) {
   return hasil;
 }
 
-const TIPES_STRING = new Set([15, 254, 253, 252, 245, 247, 13, 255, 246]);
-
 function kolomKeWire(f, skema) {
   // Susunan packet::ColumnDefinition41.
   const tipe = typeof f.type === "number" ? f.type : 254;
-  // Teks harus memakai kolasi skema — charset63 (binary) membuat mysql2
-  // mengembalikan Buffer dan merusak aplikasi.
-  const charset = TIPES_STRING.has(tipe) && f.charset > 100 ? f.charset : TIPES_STRING.has(tipe) ? 224 : 63;
+  // Teks memakai kolasi utf8mb4, tetapi kolom BLOB/MEDIUMBLOB (charset 63)
+  // wajib tetap binary agar mysql2 mengembalikan Buffer mentah tanpa merusak
+  // byte biner (mis. gambar WebP di book_covers).
+  const charset = charsetKolomWire(tipe, f.charset);
   return Buffer.concat([
     tulisLenencString("def"),
     tulisLenencString(skema || ""),
