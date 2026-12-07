@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile, rm, access } from "node:fs/promises";
+import { rm, access } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
-import { coverMaxBytes, dirSampul, COVER_DIR } from "./path";
+import { saveCoverBlob, deleteCoverBlob } from "./cover-db";
+import { coverMaxBytes, dirSampul, COVER_DIR, namaSampulSah } from "./path";
 
 /**
  * Batas jumlah piksel, terpisah dari batas ukuran berkas.
@@ -79,9 +80,7 @@ export async function processAndSaveCover(
     return menolak("Format sampul harus JPEG, PNG, atau WebP.");
   }
 
-  const dir = dirSampul();
   const namaBerkas = `${randomUUID()}.${EKSTENSI_KELUARAN}`;
-  const tujuan = path.join(dir, namaBerkas);
 
   // Dimensi dibaca tanpa `limitInputPixels`: pada batas itu `sharp`
   // melempar "Input image exceeds pixel limit" dari `metadata()` sendiri,
@@ -134,10 +133,10 @@ export async function processAndSaveCover(
   }
 
   try {
-    // Folder boleh belum ada di lingkungan baru; tanpa ini unggahan
-    // pertama gagal dengan ENOENT.
-    await mkdir(dir, { recursive: true });
-    await writeFile(tujuan, keluaran);
+    // Disimpan sebagai biner WebP di tabel MySQL `book_covers` agar bertahan
+    // saat hosting melakukan redeploy dari GitHub pada filesystem ephemeral.
+    // Tidak ada silent fallback ke disk lokal bila penyimpanan DB gagal.
+    await saveCoverBlob(namaBerkas, "image/webp", keluaran);
   } catch {
     return menolak("Sampul gagal disimpan. Coba lagi beberapa saat lagi.");
   }
@@ -146,39 +145,40 @@ export async function processAndSaveCover(
 }
 
 /**
- * Menghapus berkas sampul.
+ * Menghapus berkas sampul dari MySQL `book_covers` dan (bila ada) berkas lama
+ * di disk lokal sebagai fallback.
  *
  * Mengembalikan `false` bila berkas tidak ada atau path ditolak, tanpa
  * melempar: pemanggilnya adalah jalur kompensasi setelah kegagalan lain,
  * dan kegagalan pembersihan tidak boleh menutupi kegagalan aslinya.
- *
- * Path di luar folder sampul selalu ditolak — `cover_path` bisa saja
- * berasal dari data lama atau dari input yang mencoba keluar folder.
  */
 export async function deleteCoverFile(coverPath: string): Promise<boolean> {
   const dicari = coverPath.trim();
-  if (dicari === "") return false;
+  if (dicari === "" || dicari.includes("..") || dicari.includes("\\")) return false;
 
+  const nama = path.basename(dicari);
+  if (!namaSampulSah(nama)) return false;
+
+  let terhapusDb = false;
+  try {
+    terhapusDb = await deleteCoverBlob(nama);
+  } catch {
+    terhapusDb = false;
+  }
+
+  let terhapusDisk = false;
   const dir = dirSampul();
-  const tujuan = path.resolve(dir, path.basename(dicari));
-
-  // `path.basename` sudah membuang komponen folder, dan pemeriksaan ini
-  // menutup sisa kemungkinan path keluar dari folder sampul.
+  const tujuan = path.resolve(dir, nama);
   const relatif = path.relative(dir, tujuan);
-  if (relatif === "" || relatif.startsWith("..") || path.isAbsolute(relatif)) {
-    return false;
+  if (relatif !== "" && !relatif.startsWith("..") && !path.isAbsolute(relatif)) {
+    try {
+      await access(tujuan);
+      await rm(tujuan, { force: true });
+      terhapusDisk = true;
+    } catch {
+      terhapusDisk = false;
+    }
   }
 
-  try {
-    await access(tujuan);
-  } catch {
-    return false;
-  }
-
-  try {
-    await rm(tujuan, { force: true });
-    return true;
-  } catch {
-    return false;
-  }
+  return terhapusDb || terhapusDisk;
 }

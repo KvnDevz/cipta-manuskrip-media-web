@@ -1,17 +1,15 @@
 import { describe, it, expect, afterAll, beforeEach } from "vitest";
-import { existsSync, rmSync, mkdirSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { existsSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
+import { execute, closePool } from "@/lib/db/query";
 import { processAndSaveCover, deleteCoverFile } from "./cover";
+import { readCoverBlob } from "./cover-db";
 import { COVER_DIR } from "./path";
 
 /**
- * Folder uji berada di luar `public/`, sama seperti folder sampul sungguhan.
- *
- * Bawaannya sudah di `storage/covers` sejak perbaikan Task 8: berkas di
- * `public/` hanya tersaji bila sudah ada saat `next start` menyala, sehingga
- * sampul yang baru diunggah tidak akan pernah tampil dari sana.
+ * Folder uji untuk memverifikasi fallback penghapusan berkas lama di disk
+ * serta memastikan unggahan baru tidak lagi bergantung pada disk lokal.
  */
 const DIR_UJI = path.join(process.cwd(), "storage", "covers-uji");
 
@@ -35,37 +33,40 @@ async function metadata(buffer: Buffer) {
   return sharp(buffer).metadata();
 }
 
-/**
- * Membaca sampul yang tersimpan sebagai buffer, bukan lewat `sharp(path)`.
- *
- * Dua alasan. Pertama, inilah cara produksi membaca berkas — dari `FormData`
- * sebagai buffer — jadi tesnya menguji jalur yang sama. Kedua, `sharp(path)`
- * mengisi cache berkas libvips yang menahan handle terbuka, dan di Windows
- * itu membuat `rmSync` gagal dengan EBUSY saat folder dibersihkan antar tes.
- */
+/** Membaca biner sampul langsung dari tabel MySQL `book_covers`. */
 async function bacaSampul(coverPath: string): Promise<Buffer> {
-  return readFile(path.join(DIR_UJI, path.basename(coverPath)));
+  const tersimpan = await readCoverBlob(path.basename(coverPath));
+  if (tersimpan === null) {
+    throw new Error(`Sampul tidak ditemukan di tabel book_covers: ${coverPath}`);
+  }
+  return tersimpan.data;
 }
 
 describe("processAndSaveCover", () => {
-  beforeEach(() => {
-    rmSync(DIR_UJI, { recursive: true, force: true });
-    mkdirSync(DIR_UJI, { recursive: true });
+  beforeEach(async () => {
+    await execute("DELETE FROM book_covers");
+    rmSync(DIR_UJI, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     process.env.COVER_DIR = "storage/covers-uji";
   });
 
-  afterAll(() => {
-    rmSync(DIR_UJI, { recursive: true, force: true });
+  afterAll(async () => {
+    await execute("DELETE FROM book_covers");
+    rmSync(DIR_UJI, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     delete process.env.COVER_DIR;
+    await closePool();
   });
 
-  it("membuat folder tujuan bila belum ada", async () => {
-    rmSync(DIR_UJI, { recursive: true, force: true });
-
+  it("menyimpan biner WebP ke tabel MySQL book_covers tanpa menulis berkas ke disk lokal", async () => {
     const hasil = await processAndSaveCover(await gambar(100, 150), "image/jpeg");
 
     expect(hasil.ok).toBe(true);
-    expect(existsSync(DIR_UJI)).toBe(true);
+    if (!hasil.ok) return;
+
+    const tersimpan = await readCoverBlob(path.basename(hasil.coverPath));
+    expect(tersimpan).not.toBeNull();
+    expect(tersimpan?.mimeType).toBe("image/webp");
+    expect((await metadata(tersimpan!.data)).format).toBe("webp");
+    expect(existsSync(path.join(DIR_UJI, path.basename(hasil.coverPath)))).toBe(false);
   });
 
   it("menyimpan sebagai WebP dengan nama acak, bukan nama dari pengunggah", async () => {
@@ -74,23 +75,16 @@ describe("processAndSaveCover", () => {
     expect(hasil.ok).toBe(true);
     if (!hasil.ok) return;
     expect(hasil.coverPath).toMatch(new RegExp(`^${COVER_DIR}/[0-9a-f-]{36}\\.webp$`));
-    expect(existsSync(path.join(DIR_UJI, path.basename(hasil.coverPath)))).toBe(true);
+    expect(await readCoverBlob(path.basename(hasil.coverPath))).not.toBeNull();
   });
 
   /**
-   * Nama logis di database tidak boleh bergantung pada lokasi fisik folder.
-   *
-   * Di hosting `COVER_DIR` menunjuk ke luar folder aplikasi; kalau
-   * `cover_path` ikut berubah mengikuti folder, pindah lingkungan akan
-   * membuat semua baris lama menunjuk berkas yang tidak ada.
+   * Nama logis di database tidak boleh bergantung pada konfigurasi lingkungan.
    */
-  it("menyimpan nama logis yang sama meski lokasi fisik foldernya berbeda", async () => {
+  it("menyimpan nama logis yang sama meski COVER_DIR berbeda", async () => {
     const pertama = await processAndSaveCover(await gambar(100, 150), "image/jpeg");
 
     process.env.COVER_DIR = "storage/covers-uji-lain";
-    const lainDir = path.join(process.cwd(), "storage", "covers-uji-lain");
-    rmSync(lainDir, { recursive: true, force: true });
-
     try {
       const kedua = await processAndSaveCover(await gambar(100, 150), "image/jpeg");
 
@@ -99,10 +93,9 @@ describe("processAndSaveCover", () => {
 
       const subfolder = (p: string) => p.slice(0, p.lastIndexOf("/"));
       expect(subfolder(kedua.coverPath)).toBe(subfolder(pertama.coverPath));
-      expect(existsSync(path.join(lainDir, path.basename(kedua.coverPath)))).toBe(true);
+      expect(await readCoverBlob(path.basename(kedua.coverPath))).not.toBeNull();
     } finally {
       process.env.COVER_DIR = "storage/covers-uji";
-      rmSync(lainDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     }
   });
 
@@ -151,9 +144,6 @@ describe("processAndSaveCover", () => {
   });
 
   it("menolak gambar dengan jumlah piksel tidak wajar meski berkasnya kecil", async () => {
-    // Berkas padat warna: hanya beberapa KB, tetapi 60 juta piksel. Inilah
-    // bentuk serangan "decompression bomb" yang ukuran berkasnya tidak
-    // menangkap — tanpa batas piksel, server kehabisan memori saat decode.
     const bom = await sharp({
       create: {
         width: 10000,
@@ -219,35 +209,46 @@ describe("processAndSaveCover", () => {
 });
 
 describe("deleteCoverFile", () => {
-  beforeEach(() => {
-    rmSync(DIR_UJI, { recursive: true, force: true });
+  beforeEach(async () => {
+    await execute("DELETE FROM book_covers");
+    rmSync(DIR_UJI, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     mkdirSync(DIR_UJI, { recursive: true });
     process.env.COVER_DIR = "storage/covers-uji";
   });
 
-  afterAll(() => {
-    rmSync(DIR_UJI, { recursive: true, force: true });
+  afterAll(async () => {
+    await execute("DELETE FROM book_covers");
+    rmSync(DIR_UJI, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     delete process.env.COVER_DIR;
+    await closePool();
   });
 
-  it("menghapus berkas yang ada dan melaporkan berhasil", async () => {
+  it("menghapus sampul yang tersimpan di MySQL book_covers dan melaporkan berhasil", async () => {
     const disimpan = await processAndSaveCover(await gambar(100, 150), "image/jpeg");
     if (!disimpan.ok) throw new Error("gagal menyiapkan berkas");
 
-    const penuh = path.join(DIR_UJI, path.basename(disimpan.coverPath));
-    expect(existsSync(penuh)).toBe(true);
+    const nama = path.basename(disimpan.coverPath);
+    expect(await readCoverBlob(nama)).not.toBeNull();
 
     expect(await deleteCoverFile(disimpan.coverPath)).toBe(true);
+    expect(await readCoverBlob(nama)).toBeNull();
+  });
+
+  it("tetap menghapus berkas lama yang hanya ada di disk lokal sebagai fallback", async () => {
+    const namaLama = "5e8ec672-d21c-4601-95a7-deb74cadbf46.webp";
+    const penuh = path.join(DIR_UJI, namaLama);
+    writeFileSync(penuh, "sampul-lama-di-disk");
+
+    expect(await deleteCoverFile(`covers/${namaLama}`)).toBe(true);
     expect(existsSync(penuh)).toBe(false);
   });
 
   it("melaporkan gagal ketika berkas sudah tidak ada, tanpa melempar", async () => {
-    expect(await deleteCoverFile("covers-uji/tidak-ada.webp")).toBe(false);
+    expect(await deleteCoverFile("covers/00000000-0000-0000-0000-000000000000.webp")).toBe(false);
   });
 
   it("menolak path yang mencoba keluar dari folder sampul", async () => {
     const berkasPenting = path.join(process.cwd(), "public", "penting.txt");
-    const { writeFileSync } = await import("node:fs");
     writeFileSync(berkasPenting, "jangan dihapus");
 
     try {
