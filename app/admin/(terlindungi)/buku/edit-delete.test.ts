@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
-import { execute, closePool } from "@/lib/db/query";
+import { execute, query, closePool } from "@/lib/db/query";
+import { readCoverBlob } from "@/lib/storage/cover-db";
 import { getBookById } from "@/lib/books/repository";
 import { simpanBukuBaru, perbaruiBuku, hapusBuku } from "@/lib/books/manage";
 import { updateBookAction, deleteBookAction } from "./actions";
@@ -62,15 +63,17 @@ async function bukuBaru(judul: string, warna: { r: number; g: number; b: number 
 }
 
 async function berkasTersimpan(): Promise<string[]> {
-  return existsSync(DIR_UJI) ? readdirSync(DIR_UJI) : [];
+  const baris = await query<{ filename: string }>("SELECT filename FROM book_covers");
+  return baris.map((b) => b.filename);
 }
 
-function berkasAda(coverPath: string): boolean {
-  return existsSync(path.join(DIR_UJI, path.basename(coverPath)));
+async function berkasAda(coverPath: string): Promise<boolean> {
+  return (await readCoverBlob(path.basename(coverPath))) !== null;
 }
 
 async function bersihkan() {
   await execute("DELETE FROM books");
+  await execute("DELETE FROM book_covers");
   rmSync(DIR_UJI, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   mkdirSync(DIR_UJI, { recursive: true });
 }
@@ -103,7 +106,7 @@ describe("perbaruiBuku", () => {
     expect(hasil.book.slug).toBe("buku-baru");
     // Path lama tidak boleh berubah hanya karena admin menyunting teks.
     expect(hasil.book.coverPath).toBe(buku.coverPath);
-    expect(berkasAda(buku.coverPath)).toBe(true);
+    expect(await berkasAda(buku.coverPath)).toBe(true);
     expect(await berkasTersimpan()).toHaveLength(1);
 
     // Slug lama dikembalikan supaya pemanggil bisa merevalidasi alamat yang
@@ -123,9 +126,9 @@ describe("perbaruiBuku", () => {
     if (!hasil.ok) return;
 
     expect(hasil.book.coverPath).not.toBe(buku.coverPath);
-    expect(berkasAda(hasil.book.coverPath)).toBe(true);
+    expect(await berkasAda(hasil.book.coverPath)).toBe(true);
     // Sampul lama dibuang hanya setelah baris database menunjuk yang baru.
-    expect(berkasAda(buku.coverPath)).toBe(false);
+    expect(await berkasAda(buku.coverPath)).toBe(false);
     expect(await berkasTersimpan()).toHaveLength(1);
   });
 
@@ -151,8 +154,8 @@ describe("perbaruiBuku", () => {
 
     const sesudah = await getBookById(bukuB.id);
     expect(sesudah?.coverPath).toBe(bukuB.coverPath);
-    expect(berkasAda(bukuB.coverPath)).toBe(true);
-    expect(berkasAda(bukuA.coverPath)).toBe(true);
+    expect(await berkasAda(bukuB.coverPath)).toBe(true);
+    expect(await berkasAda(bukuA.coverPath)).toBe(true);
     // Dua buku, dua berkas: sampul baru yang gagal tidak tertinggal.
     expect(await berkasTersimpan()).toHaveLength(2);
   });
@@ -202,7 +205,7 @@ describe("hapusBuku", () => {
 
     expect(hasil.ok).toBe(true);
     expect(await getBookById(buku.id)).toBeNull();
-    expect(berkasAda(buku.coverPath)).toBe(false);
+    expect(await berkasAda(buku.coverPath)).toBe(false);
     expect(await berkasTersimpan()).toHaveLength(0);
   });
 
@@ -253,6 +256,6 @@ describe("aksi edit dan hapus tanpa sesi", () => {
     await expect(deleteBookAction(buku.id, STATE_HAPUS_AWAL, new FormData())).rejects.toThrow();
 
     expect(await getBookById(buku.id)).not.toBeNull();
-    expect(berkasAda(buku.coverPath)).toBe(true);
+    expect(await berkasAda(buku.coverPath)).toBe(true);
   });
 });

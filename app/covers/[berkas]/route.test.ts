@@ -1,17 +1,16 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import sharp from "sharp";
+import { execute, closePool } from "@/lib/db/query";
+import { saveCoverBlob } from "@/lib/storage/cover-db";
+import { processAndSaveCover, deleteCoverFile } from "@/lib/storage/cover";
 import { GET } from "./route";
 
 /**
- * Sampul disajikan route handler, bukan dari `public/`.
- *
- * Alasannya ditemukan saat verifikasi HTTP Task 8: `next start` menyusun
- * daftar berkas `public/` sekali saat boot, sehingga sampul yang ditulis
- * setelah server menyala selalu 404 sampai server dijalankan ulang. Folder
- * sampul di luar folder aplikasi — yang disyaratkan `DESIGN-STACK.md`
- * bagian 5 supaya sampul bertahan saat deploy ulang — tidak akan tersaji
- * dari `public/` sama sekali.
+ * Sampul disajikan lewat route handler dari tabel MySQL `book_covers` (tahan
+ * redeploy GitHub di hosting tanpa volume persisten), dengan fallback baca
+ * disk lokal untuk berkas lama sebelum migrasi.
  */
 
 const DIR_UJI = path.join(process.cwd(), "storage", "covers-uji-rute");
@@ -26,19 +25,72 @@ function tulis(nama: string, isi: string): void {
   writeFileSync(path.join(DIR_UJI, nama), isi);
 }
 
+async function gambarContoh(): Promise<Buffer> {
+  return sharp({
+    create: { width: 120, height: 180, channels: 3, background: { r: 9, g: 103, b: 125 } },
+  })
+    .jpeg()
+    .toBuffer();
+}
+
 describe("route sampul", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await execute("DELETE FROM book_covers");
     process.env.COVER_DIR = "storage/covers-uji-rute";
     rmSync(DIR_UJI, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     mkdirSync(DIR_UJI, { recursive: true });
   });
 
-  afterAll(() => {
+  afterAll(async () => {
+    await execute("DELETE FROM book_covers");
     rmSync(DIR_UJI, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     delete process.env.COVER_DIR;
+    await closePool();
   });
 
-  it("menyajikan berkas yang ada dengan tipe dan isi yang benar", async () => {
+  it("menyajikan sampul dari tabel MySQL book_covers dengan header cache immutable", async () => {
+    const biner = Buffer.from([0x52, 0x49, 0x46, 0x46, 0x00, 0x80, 0xff, 0x57, 0x45, 0x42, 0x50]);
+    await saveCoverBlob(NAMA, "image/webp", biner);
+
+    const respons = await GET(new Request(`http://localhost/covers/${NAMA}`), konteks(NAMA));
+
+    expect(respons.status).toBe(200);
+    expect(respons.headers.get("content-type")).toBe("image/webp");
+    expect(respons.headers.get("content-length")).toBe(String(biner.length));
+    expect(respons.headers.get("cache-control")).toContain("immutable");
+    expect(Buffer.from(await respons.arrayBuffer()).equals(biner)).toBe(true);
+  });
+
+  it("tetap menyajikan sampul 200 meski folder storage di disk dihapus total (simulasi redeploy GitHub)", async () => {
+    const disimpan = await processAndSaveCover(await gambarContoh(), "image/jpeg");
+    expect(disimpan.ok).toBe(true);
+    if (!disimpan.ok) return;
+
+    const namaBerkas = path.basename(disimpan.coverPath);
+
+    // Simulasi redeploy container baru: seluruh folder sampul lokal lenyap.
+    rmSync(DIR_UJI, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    expect(existsSync(DIR_UJI)).toBe(false);
+
+    const respons = await GET(
+      new Request(`http://localhost/covers/${namaBerkas}`),
+      konteks(namaBerkas)
+    );
+    expect(respons.status).toBe(200);
+    expect(respons.headers.get("content-type")).toBe("image/webp");
+    const isi = Buffer.from(await respons.arrayBuffer());
+    expect((await sharp(isi).metadata()).format).toBe("webp");
+
+    // Setelah dihapus via deleteCoverFile, route kembali 404.
+    expect(await deleteCoverFile(disimpan.coverPath)).toBe(true);
+    const sesudahHapus = await GET(
+      new Request(`http://localhost/covers/${namaBerkas}`),
+      konteks(namaBerkas)
+    );
+    expect(sesudahHapus.status).toBe(404);
+  });
+
+  it("menyajikan berkas lama dari disk sebagai fallback dengan tipe dan isi yang benar", async () => {
     tulis(NAMA, "isi-sampul");
 
     const respons = await GET(new Request(`http://localhost/covers/${NAMA}`), konteks(NAMA));
@@ -48,27 +100,20 @@ describe("route sampul", () => {
     expect(Buffer.from(await respons.arrayBuffer()).toString()).toBe("isi-sampul");
   });
 
-  /**
-   * Regresi yang memicu perbaikan ini.
-   *
-   * Berkas ditulis SETELAH modul dimuat, persis seperti unggahan sungguhan
-   * lewat panel admin. Kalau handler membaca disk sekali saja saat boot —
-   * atau menyerahkan tugasnya ke `public/` — bagian kedua tes ini gagal.
-   */
-  it("membaca disk saat permintaan datang, bukan saat modul dimuat", async () => {
+  it("membaca sumber penyimpanan saat permintaan datang, bukan saat modul dimuat", async () => {
     const baru = "11111111-2222-3333-4444-555555555555.webp";
 
     const sebelum = await GET(new Request("http://localhost/covers"), konteks(baru));
     expect(sebelum.status).toBe(404);
 
-    tulis(baru, "ditulis-saat-runtime");
+    await saveCoverBlob(baru, "image/webp", Buffer.from("ditulis-saat-runtime"));
 
     const sesudah = await GET(new Request("http://localhost/covers"), konteks(baru));
     expect(sesudah.status).toBe(200);
     expect(Buffer.from(await sesudah.arrayBuffer()).toString()).toBe("ditulis-saat-runtime");
   });
 
-  it("menyajikan sampul meski foldernya berada di luar folder aplikasi", async () => {
+  it("tetap menyajikan sampul fallback disk meski foldernya berada di luar folder aplikasi", async () => {
     const luar = path.join(process.cwd(), "..", "covers-uji-luar");
     rmSync(luar, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     mkdirSync(luar, { recursive: true });
@@ -87,8 +132,6 @@ describe("route sampul", () => {
   });
 
   it("menolak nama yang mencoba keluar dari folder sampul", async () => {
-    // Sasaran yang benar-benar ada, supaya penolakan terbukti bukan karena
-    // berkasnya kebetulan tidak ditemukan.
     expect(existsSync(path.join(process.cwd(), "package.json"))).toBe(true);
 
     const jahat = [
@@ -110,8 +153,6 @@ describe("route sampul", () => {
   });
 
   it("tidak menyajikan berkas lain meski berada di folder yang sama", async () => {
-    // Folder sampul bisa saja berisi berkas lain di masa depan; route ini
-    // hanya boleh menyajikan bentuk yang benar-benar ditulis aplikasi.
     tulis("catatan.txt", "jangan disajikan");
     tulis("sampul.webp", "bukan nama yang kita tulis");
     tulis(NAMA.replace(/\.webp$/, ".jpg"), "ekstensi lain");
@@ -122,7 +163,7 @@ describe("route sampul", () => {
     }
   });
 
-  it("mengembalikan 404 tanpa melempar ketika folder sampul belum ada", async () => {
+  it("mengembalikan 404 tanpa melempar ketika folder sampul belum ada dan baris DB kosong", async () => {
     rmSync(DIR_UJI, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 
     const respons = await GET(new Request("http://localhost/covers"), konteks(NAMA));
@@ -135,8 +176,6 @@ describe("route sampul", () => {
 
     const respons = await GET(new Request("http://localhost/covers"), konteks(NAMA));
 
-    // Nama berkas berisi UUID baru setiap kali sampul diganti, jadi URL yang
-    // sama selalu berisi gambar yang sama.
     expect(respons.headers.get("cache-control")).toContain("immutable");
   });
 });

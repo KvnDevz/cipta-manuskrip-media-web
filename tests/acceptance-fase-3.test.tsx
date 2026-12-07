@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import sharp from "sharp";
-import { execute, closePool } from "@/lib/db/query";
+import { execute, query, closePool } from "@/lib/db/query";
+import { readCoverBlob } from "@/lib/storage/cover-db";
 import { listBooks, getBookBySlug } from "@/lib/books/repository";
 import { simpanBukuBaru, perbaruiBuku, hapusBuku } from "@/lib/books/manage";
 import { daftarRevalidasi } from "@/lib/books/revalidate";
@@ -108,6 +109,7 @@ async function seedMentah(judul: string, slug: string, status: StatusUji) {
 
 async function bersihkan() {
   await execute("DELETE FROM books");
+  await execute("DELETE FROM book_covers");
   // `maxRetries` seperti Fase 2: di Windows sesekali folder masih digenggam
   // sesaat, dan `rmSync` gagal EPERM sebagai kegagalan tes yang nyaris
   // mustahil ditelusuri.
@@ -116,11 +118,12 @@ async function bersihkan() {
 }
 
 async function berkasTersimpan(): Promise<string[]> {
-  return existsSync(DIR_UJI) ? readdirSync(DIR_UJI) : [];
+  const baris = await query<{ filename: string }>("SELECT filename FROM book_covers");
+  return baris.map((b) => b.filename);
 }
 
-function berkasAda(coverPath: string): boolean {
-  return existsSync(path.join(DIR_UJI, path.basename(coverPath)));
+async function berkasAda(coverPath: string): Promise<boolean> {
+  return (await readCoverBlob(path.basename(coverPath))) !== null;
 }
 
 /** Merender `/publish-buku` dari keadaan database saat ini. */
@@ -381,8 +384,8 @@ describe("admin hapus → publik", () => {
     expect(urls).not.toContain(`${dasar}/buku/${segera.slug}`);
 
     // Berkas sampul keduanya ikut dibersihkan oleh lapisan hapus.
-    expect(berkasAda(terbit.coverPath)).toBe(false);
-    expect(berkasAda(segera.coverPath)).toBe(false);
+    expect(await berkasAda(terbit.coverPath)).toBe(false);
+    expect(await berkasAda(segera.coverPath)).toBe(false);
     expect(await berkasTersimpan()).toHaveLength(0);
   });
 });

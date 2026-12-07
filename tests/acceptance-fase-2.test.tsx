@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { hash } from "@node-rs/argon2";
 import sharp from "sharp";
 import { execute, query, closePool } from "@/lib/db/query";
+import { readCoverBlob } from "@/lib/storage/cover-db";
 import { attemptLogin, BATAS_PERCOBAAN } from "@/lib/auth/login";
 import { createSession, verifySessionToken, deleteSession } from "@/lib/auth/session";
 import { listBooks, getBookBySlug } from "@/lib/books/repository";
@@ -84,6 +85,7 @@ async function bersihkan() {
   await execute("DELETE FROM sessions");
   await execute("DELETE FROM admin_users");
   await execute("DELETE FROM books");
+  await execute("DELETE FROM book_covers");
   // `maxRetries` bukan hiasan: di Windows, antivirus atau pengindeks berkas
   // sesekali masih memegang direktori sesaat setelah tes lain selesai, dan
   // `rmSync` gagal EPERM. Tanpa retry, kegagalan itu muncul sebagai tes yang
@@ -94,11 +96,12 @@ async function bersihkan() {
 }
 
 async function berkasTersimpan(): Promise<string[]> {
-  return existsSync(DIR_UJI) ? readdirSync(DIR_UJI) : [];
+  const baris = await query<{ filename: string }>("SELECT filename FROM book_covers");
+  return baris.map((b) => b.filename);
 }
 
-function berkasAda(coverPath: string): boolean {
-  return existsSync(path.join(DIR_UJI, path.basename(coverPath)));
+async function berkasAda(coverPath: string): Promise<boolean> {
+  return (await readCoverBlob(path.basename(coverPath))) !== null;
 }
 
 async function buatAdmin(): Promise<string> {
@@ -229,7 +232,7 @@ describe("§13.5 tambah buku published dengan sampul nyata", () => {
     expect(simpan.ok).toBe(true);
     if (!simpan.ok) return;
 
-    expect(berkasAda(simpan.book.coverPath)).toBe(true);
+    expect(await berkasAda(simpan.book.coverPath)).toBe(true);
 
     const katalog = await listBooks({ status: "published" });
     expect(katalog.items.map((b) => b.slug)).toContain(simpan.book.slug);
@@ -341,8 +344,8 @@ describe("§13.8 ganti sampul", () => {
     if (!ubah.ok) return;
 
     expect(ubah.book.coverPath).not.toBe(sampulLama);
-    expect(berkasAda(ubah.book.coverPath)).toBe(true);
-    expect(berkasAda(sampulLama)).toBe(false);
+    expect(await berkasAda(ubah.book.coverPath)).toBe(true);
+    expect(await berkasAda(sampulLama)).toBe(false);
     expect(await berkasTersimpan()).toHaveLength(1);
 
     const detail = await getBookBySlug(simpan.book.slug);
@@ -368,7 +371,7 @@ describe("§13.9 hapus buku", () => {
 
     expect(await getBookBySlug(simpan.book.slug)).toBeNull();
     expect((await listBooks({ status: "published" })).items).toHaveLength(0);
-    expect(berkasAda(simpan.book.coverPath)).toBe(false);
+    expect(await berkasAda(simpan.book.coverPath)).toBe(false);
     expect(await berkasTersimpan()).toHaveLength(0);
   });
 });
@@ -443,8 +446,8 @@ describe("§13.11 kompensasi kegagalan penyimpanan", () => {
     );
     expect(gagalUbah.ok).toBe(false);
     expect(await berkasTersimpan()).toHaveLength(2);
-    expect(berkasAda(b.book.coverPath)).toBe(true);
-    expect(berkasAda(a.book.coverPath)).toBe(true);
+    expect(await berkasAda(b.book.coverPath)).toBe(true);
+    expect(await berkasAda(a.book.coverPath)).toBe(true);
   });
 });
 

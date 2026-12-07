@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { execute, query, closePool } from "@/lib/db/query";
+import { readCoverBlob } from "@/lib/storage/cover-db";
 import { createBookAction } from "./actions";
 import { STATE_BUKU_AWAL } from "./form-state";
 import { simpanBukuBaru } from "@/lib/books/manage";
@@ -53,18 +54,15 @@ function formBuku(
 }
 
 async function berkasTersimpan(): Promise<string[]> {
-  return existsSync(DIR_UJI) ? readdirSync(DIR_UJI) : [];
+  const baris = await query<{ filename: string }>("SELECT filename FROM book_covers");
+  return baris.map((b) => b.filename);
 }
 
 /**
- * Berkas sampul dicari di folder sampul, bukan di `public/`.
- *
- * `cover_path` memuat nama logis (`covers/<uuid>.webp`); lokasi fisiknya
- * ditentukan `COVER_DIR`. Keduanya sengaja dipisah supaya folder sampul bisa
- * berada di luar folder aplikasi di hosting.
+ * Sampul tersimpan sebagai biner WebP di tabel MySQL `book_covers`.
  */
-function berkasAda(coverPath: string): boolean {
-  return existsSync(path.join(DIR_UJI, path.basename(coverPath)));
+async function berkasAda(coverPath: string): Promise<boolean> {
+  return (await readCoverBlob(path.basename(coverPath))) !== null;
 }
 
 async function jumlahBuku(): Promise<number> {
@@ -74,6 +72,7 @@ async function jumlahBuku(): Promise<number> {
 
 async function bersihkan() {
   await execute("DELETE FROM books");
+  await execute("DELETE FROM book_covers");
   rmSync(DIR_UJI, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   mkdirSync(DIR_UJI, { recursive: true });
 }
@@ -157,7 +156,7 @@ describe("simpanBukuBaru", () => {
     // bukan URL dan bukan lokasi fisik folder — itu yang membuat pindah
     // domain dan pindah folder sampul tidak memerlukan perubahan data.
     expect(hasil.book.coverPath).toMatch(/^covers\/[0-9a-f-]{36}\.webp$/);
-    expect(berkasAda(hasil.book.coverPath)).toBe(true);
+    expect(await berkasAda(hasil.book.coverPath)).toBe(true);
     expect(await jumlahBuku()).toBe(1);
   });
 
@@ -200,7 +199,7 @@ describe("simpanBukuBaru", () => {
     // Satu baris saja, dan hanya sampul buku pertama yang tersisa.
     expect(await jumlahBuku()).toBe(1);
     expect(await berkasTersimpan()).toHaveLength(1);
-    expect(berkasAda(pertama.book.coverPath)).toBe(true);
+    expect(await berkasAda(pertama.book.coverPath)).toBe(true);
   });
 });
 
